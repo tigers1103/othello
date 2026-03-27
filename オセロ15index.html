@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>学校オセロ（漢字学習）</title>
+
+<style>
+/* ======== 全体（明るい黒板） ======== */
+body {
+  font-family: "UD デジタル 教科書体", sans-serif;
+  text-align: center;
+  background: #6fbf73;
+  color: #fff;
+  margin: 0;
+  padding: 0;
+}
+
+/* タイトル */
+h1 {
+  margin-top: 20px;
+  text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+}
+
+/* ======== 盤面を中央に固定 ======== */
+#gameContainer {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 20px;
+}
+
+/* ======== ボタン ======== */
+button {
+  background: #ffeb3b;
+  border: 2px solid #fbc02d;
+  padding: 12px 20px;
+  font-size: 18px;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: 0 3px 5px rgba(0,0,0,0.3);
+  margin: 5px;
+}
+button:hover {
+  background: #fdd835;
+}
+
+/* ======== 盤面（教室の机） ======== */
+#board {
+  display: grid;
+  grid-template-columns: repeat(8, 60px);
+  grid-template-rows: repeat(8, 60px);
+  gap: 4px;
+  padding: 20px;
+  background: #a1887f;
+  border-radius: 15px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+}
+
+/* ======== マス ======== */
+.cell {
+  width: 60px;
+  height: 60px;
+  background: #81c784;
+  border: 2px dashed #fff;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  border-radius: 8px;
+  position: relative;
+}
+
+/* ======== 石 ======== */
+.stone {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  line-height: 1.1;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.4);
+}
+
+.black-stone { background: #000; color: #fff; }
+.white-stone { background: #fff; color: #000; }
+
+.reading { font-size: 14px; }
+.kanji { font-size: 20px; font-weight: bold; }
+
+/* ======== 置ける場所のハイライト ======== */
+.valid-move {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(255,255,0,0.7);
+}
+
+/* ======== 手書き風 赤丸アニメーション ======== */
+.correct-circle {
+  position: fixed;
+  font-size: 90px;
+  font-weight: bold;
+  color: #ff4444;
+  text-shadow: 3px 3px 6px rgba(0,0,0,0.4);
+  animation: popCircle 1.4s ease-out forwards;
+  pointer-events: none;
+  z-index: 9999;
+  transform: rotate(-8deg);
+}
+
+@keyframes popCircle {
+  0%   { transform: scale(0.2) rotate(-20deg); opacity: 0; }
+  40%  { transform: scale(1.5) rotate(-8deg);  opacity: 1; }
+  70%  { transform: scale(1.3) rotate(-10deg); opacity: 1; }
+  100% { transform: scale(1.0) rotate(-8deg);  opacity: 0; }
+}
+</style>
+</head>
+
+<body>
+
+<h1>学校オセロ（漢字学習）</h1>
+
+<button id="teacherBtn">教師モード：OFF</button>
+
+<div id="gameContainer">
+  <button id="setupBtn">問題を再配置する</button>
+  <div id="board"></div>
+  <div id="info"></div>
+</div>
+
+<script>
+const BLACK = 1;
+const WHITE = 2;
+
+let board = [];
+let currentPlayer = BLACK;
+let teacherMode = false;
+
+/* ======== 難易度マップ ======== */
+const difficultyMap = [
+  [3,2,2,1,1,2,2,3],
+  [2,2,1,1,1,1,2,2],
+  [2,1,1,1,1,1,1,2],
+  [1,1,1,1,1,1,1,1],
+  [1,1,1,1,1,1,1,1],
+  [2,1,1,1,1,1,1,2],
+  [2,2,1,1,1,1,2,2],
+  [3,2,2,1,1,2,2,3]
+];
+
+/* ======== 問題データ ======== */
+let gradeData = {
+  1: {
+    kanji: {
+      "日":"にち","月":"つき","火":"ひ","水":"みず","木":"き",
+      "金":"きん","土":"つち","山":"やま","川":"かわ","田":"た",
+      "人":"ひと","口":"くち","目":"め","耳":"みみ","手":"て",
+      "足":"あし","雨":"あめ","犬":"いぬ","虫":"むし"
+    },
+    jukugo: {
+      "火山":"かざん","川上":"かわかみ","山道":"やまみち",
+      "水田":"すいでん","雨水":"あまみず","人口":"じんこう",
+      "手足":"てあし"
+    }
+  },
+  2: {
+    kanji: {
+      "国":"くに","外":"そと","音":"おと","草":"くさ","海":"うみ",
+      "星":"ほし","風":"かぜ","鳥":"とり","門":"もん","夏":"なつ"
+    },
+    jukugo: {
+      "外国":"がいこく","草原":"そうげん","海岸":"かいがん",
+      "風車":"かざぐるま","夏空":"なつぞら","星空":"ほしぞら"
+    }
+  },
+  3: {
+    kanji: {
+      "漢":"かん","字":"じ","算":"さん","集":"しゅう","答":"こたえ",
+      "道":"みち","絵":"え","船":"ふね","園":"えん","草":"くさ"
+    },
+    jukugo: {
+      "漢字":"かんじ","計算":"けいさん","回答":"かいとう",
+      "道草":"みちくさ","絵本":"えほん","船旅":"ふなたび"
+    }
+  }
+};
+
+/* ======== プール作成 ======== */
+function buildBasePools() {
+  const pools = {1:[],2:[],3:[]};
+  for (let g=1; g<=3; g++) {
+    const d = gradeData[g];
+    for (const [k,r] of Object.entries(d.kanji))
+      pools[g].push({kanji:k,reading:r,grade:g});
+    for (const [k,r] of Object.entries(d.jukugo))
+      pools[g].push({kanji:k,reading:r,grade:g});
+  }
+  return pools;
+}
+
+function clonePools() {
+  const base = buildBasePools();
+  return {
+    1: [...base[1]],
+    2: [...base[2]],
+    3: [...base[3]]
+  };
+}
+
+/* ======== 盤面初期化（石の初期配置のみ） ======== */
+function initBoard() {
+  board = Array.from({length:8},()=>Array.from({length:8},()=>({
+    color:null,
+    problem:null
+  })));
+
+  // オセロ初期配置（中央4マス）
+  board[3][3].color = WHITE;
+  board[3][4].color = BLACK;
+  board[4][3].color = BLACK;
+  board[4][4].color = WHITE;
+
+  currentPlayer = BLACK;
+}
+
+/* ======== 問題を取り出す ======== */
+function takeProblemForGrade(grade, pools) {
+  if (pools[grade].length === 0) {
+    pools[grade] = [...buildBasePools()[grade]];
+  }
+  const idx = Math.floor(Math.random()*pools[grade].length);
+  const p = pools[grade][idx];
+  pools[grade].splice(idx,1);
+  return p;
+}
+
+/* ======== 問題配置（石の有無に関係なく全マスに問題） ======== */
+function setupProblems() {
+  initBoard();
+  const pools = clonePools();
+
+  for (let y=0; y<8; y++) {
+    for (let x=0; x<8; x++) {
+      const g = difficultyMap[y][x];
+      const p = takeProblemForGrade(g, pools);
+      board[y][x].problem = p;
+    }
+  }
+}
+
+/* ======== 裏返し判定 ======== */
+function getFlips(x,y,player) {
+  if (board[y][x].color !== null) return []; // すでに石があるマスは不可
+
+  const opponent = player===BLACK?WHITE:BLACK;
+  const dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  let flips = [];
+
+  for (const [dx,dy] of dirs) {
+    let nx=x+dx, ny=y+dy;
+    let temp=[];
+    while(nx>=0&&nx<8&&ny>=0&&ny<8){
+      const c = board[ny][nx];
+      if (!c.color) break;
+      if (c.color===opponent) {
+        temp.push([nx,ny]);
+      } else if (c.color===player) {
+        if (temp.length>0) flips = flips.concat(temp);
+        break;
+      } else break;
+      nx+=dx; ny+=dy;
+    }
+  }
+  return flips;
+}
+
+/* ======== 置ける場所一覧 ======== */
+function getValidMoves(player) {
+  const moves = [];
+  for (let y=0; y<8; y++) {
+    for (let x=0; x<8; x++) {
+      if (board[y][x].color === null && getFlips(x,y,player).length > 0) {
+        moves.push([x,y]);
+      }
+    }
+  }
+  return moves;
+}
+
+/* ======== 描画 ======== */
+function renderBoard() {
+  const boardDiv = document.getElementById("board");
+  boardDiv.innerHTML = "";
+
+  const validMoves = teacherMode ? [] : getValidMoves(currentPlayer);
+
+  for (let y=0; y<8; y++) {
+    for (let x=0; x<8; x++) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+
+      const data = board[y][x];
+      const p = data.problem;
+
+      if (data.color !== null) {
+        const stone = document.createElement("div");
+        stone.className = "stone " + (data.color===BLACK?"black-stone":"white-stone");
+        stone.innerHTML = `
+          <div class="reading">${p.reading}</div>
+          <div class="kanji">${p.kanji}</div>
+        `;
+        cell.appendChild(stone);
+      } else {
+        const stone = document.createElement("div");
+        stone.className = "stone";
+        stone.style.background = "transparent";
+        stone.style.color = "#fff";
+        stone.innerHTML = `<div class="kanji">${p.kanji}</div>`;
+        cell.appendChild(stone);
+
+        // 置ける場所のハイライト
+        if (validMoves.some(m => m[0]===x && m[1]===y)) {
+          const hint = document.createElement("div");
+          hint.className = "valid-move";
+          cell.appendChild(hint);
+        }
+      }
+
+      cell.onclick = ()=>handleClick(x,y);
+      boardDiv.appendChild(cell);
+    }
+  }
+
+  const info = document.getElementById("info");
+  if (teacherMode) {
+    info.textContent = "教師モード中（マスをクリックで編集）";
+  } else {
+    const moves = getValidMoves(currentPlayer);
+    if (moves.length === 0) {
+      info.textContent = "置ける場所がありません（パス）";
+    } else {
+      info.textContent = currentPlayer===BLACK ? "黒の番です" : "白の番です";
+    }
+  }
+}
+
+/* ======== 手書き風 赤丸アニメーション ======== */
+function showCorrectCircle(x, y) {
+  const boardDiv = document.getElementById("board");
+  const index = y * 8 + x;
+  const cell = boardDiv.children[index];
+  if (!cell) return;
+
+  const rect = cell.getBoundingClientRect();
+
+  const circle = document.createElement("div");
+  circle.className = "correct-circle";
+  circle.textContent = "〇";
+
+  circle.style.left = (rect.left + rect.width / 2 - 45) + "px";
+  circle.style.top  = (rect.top  + rect.height / 2 - 45) + "px";
+
+  document.body.appendChild(circle);
+
+  setTimeout(() => {
+    circle.remove();
+  }, 1400);
+}
+
+/* ======== マス編集（教師モード） ======== */
+function editCellProblem(x, y) {
+  const cell = board[y][x];
+  const p = cell.problem;
+
+  const newKanji = prompt("このマスの漢字を入力してください", p.kanji);
+  if (!newKanji) return;
+
+  const newReading = prompt("読みをひらがなで入力してください", p.reading);
+  if (!newReading) return;
+
+  cell.problem.kanji = newKanji;
+  cell.problem.reading = newReading;
+
+  renderBoard();
+}
+
+/* ======== クリック処理 ======== */
+function handleClick(x,y) {
+  if (teacherMode) {
+    editCellProblem(x, y);
+    return;
+  }
+
+  const cell = board[y][x];
+  if (!cell || !cell.problem) return;
+
+  // まず、そのマスに置けるかチェック
+  const flips = getFlips(x,y,currentPlayer);
+  if (flips.length === 0) {
+    // 置けないマスは何も起きない
+    return;
+  }
+
+  const p = cell.problem;
+  let ans = prompt(`この読みは？\n${p.kanji}`);
+  if (ans === null) return;
+  ans = ans.trim();
+
+  if (ans !== p.reading) {
+    alert("不正解です。");
+    return;
+  }
+
+  // 正解 → 石を置く
+  cell.color = currentPlayer;
+  for (const [fx,fy] of flips) {
+    board[fy][fx].color = currentPlayer;
+  }
+
+  currentPlayer = currentPlayer===BLACK?WHITE:BLACK;
+
+  renderBoard();
+  showCorrectCircle(x, y);
+}
+
+/* ======== 教師モード切替 ======== */
+document.getElementById("teacherBtn").onclick = () => {
+  teacherMode = !teacherMode;
+  document.getElementById("teacherBtn").textContent =
+    teacherMode ? "教師モード：ON" : "教師モード：OFF";
+  renderBoard();
+};
+
+/* ======== 初期化 ======== */
+document.getElementById("setupBtn").onclick = ()=>{
+  setupProblems();
+  renderBoard();
+};
+
+setupProblems();
+renderBoard();
+</script>
+
+</body>
+</html>
